@@ -1,26 +1,26 @@
 package com.duyan.stockflow.stock;
 
 import com.duyan.stockflow.common.exception.StockLockException;
-import com.duyan.stockflow.common.exception.StockNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.concurrent.TimeUnit;
 
 /**
  * Redis 분산락(Redisson) 방식 재고 차감 — 메인 방식
  *
- * - Redis 키로 전역 뮤텍스: 다중 서버에서 단 하나의 스레드만 진입
- * - DB 락 불필요, TTL로 데드락 자동 해제
- * - Flash Sale 다중 인스턴스 + 높은 동시성 환경 최적
+ * [핵심] @Transactional 을 이 클래스에 두지 않는다.
+ * 실제 DB 변경은 StockDecreaseService.decreaseNoLock() 이 처리하고,
+ * 그 메서드가 return 될 때 트랜잭션이 commit 된다.
+ * commit 이후에 finally 블록의 lock.unlock() 이 실행되므로
+ * "락 해제 전 commit 완료"가 보장된다.
  *
- * tryLock(waitTime=3s, leaseTime=2s):
- *   waitTime  — 락 획득 대기 시간 (3초 내 획득 못하면 실패)
- *   leaseTime — 락 보유 최대 시간 (2초 후 자동 해제 → 데드락 방지)
+ * tryLock(waitTime=5s, leaseTime=3s):
+ *   waitTime  — 락 획득 대기 시간 (5초 내 못 얻으면 실패)
+ *   leaseTime — 락 보유 최대 시간 (3초 후 자동 해제 → 데드락 방지)
  */
 @Slf4j
 @Service
@@ -28,32 +28,24 @@ import java.util.concurrent.TimeUnit;
 public class RedissonLockStockService {
 
     private final RedissonClient redissonClient;
-    private final StockRepository stockRepository;
-    private final StockCacheService stockCacheService;
+    private final StockDecreaseService stockDecreaseService; // @Transactional 담당
 
     private static final String LOCK_KEY_PREFIX = "stock:lock:";
 
-    @Transactional
+    // @Transactional 없음 — 트랜잭션은 stockDecreaseService 내부에서 관리
     public void decrease(Long productId, int quantity) {
         RLock lock = redissonClient.getLock(LOCK_KEY_PREFIX + productId);
 
         try {
-            boolean acquired = lock.tryLock(3, 2, TimeUnit.SECONDS);
+            boolean acquired = lock.tryLock(5, 3, TimeUnit.SECONDS);
             if (!acquired) {
                 throw new StockLockException("재고 락 획득 실패 — 잠시 후 재시도해 주세요. productId=" + productId);
             }
 
             log.debug("[Redisson 락] 획득 productId={}", productId);
 
-            Stock stock = stockRepository.findByProductId(productId)
-                    .orElseThrow(() -> new StockNotFoundException(productId));
-
-            stock.decrease(quantity);
-
-            // 재고 변경 → 캐시 무효화
-            stockCacheService.evict(productId);
-
-            log.debug("[Redisson 락] 재고 차감 완료 productId={}, 잔여={}", productId, stock.getQuantity());
+            // ✅ 이 호출이 return될 때 commit 완료 → 그 다음에 lock.unlock() 실행
+            stockDecreaseService.decreaseNoLock(productId, quantity);
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

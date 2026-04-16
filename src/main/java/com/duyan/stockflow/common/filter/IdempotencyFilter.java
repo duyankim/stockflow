@@ -6,7 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -31,7 +31,8 @@ import java.time.Duration;
 @RequiredArgsConstructor
 public class IdempotencyFilter extends OncePerRequestFilter {
 
-    private final RedisTemplate<String, String> stringRedisTemplate;
+    // StringRedisTemplate 은 Spring Boot 자동 구성으로 제공 (String 직렬화 기본 설정)
+    private final StringRedisTemplate stringRedisTemplate;
 
     private static final String KEY_PREFIX = "idempotency:";
     private static final Duration TTL = Duration.ofHours(24);

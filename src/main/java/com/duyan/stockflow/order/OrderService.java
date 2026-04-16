@@ -23,7 +23,7 @@ public class OrderService {
     private final StockCacheService stockCacheService;
 
     /**
-     * 비관적 락 주문
+     * 비관적 락 주문 — SELECT FOR UPDATE 가 트랜잭션 내부에 있어야 하므로 @Transactional 유지
      */
     @Transactional
     public OrderResponse orderWithPessimisticLock(String idempotencyKey, OrderRequest request) {
@@ -34,8 +34,13 @@ public class OrderService {
 
     /**
      * 낙관적 락 주문
+     *
+     * @Transactional 제거 이유:
+     * 외부 트랜잭션이 있으면 StockDecreaseService(REQUIRED 전파)가
+     * 외부 트랜잭션에 참여해 commit이 지연된다.
+     * 재고 차감은 StockDecreaseService 내부 트랜잭션에서 독립 commit 되어야 한다.
+     * JpaRepository.save() 는 자체 @Transactional 을 가지므로 별도 래핑 불필요.
      */
-    @Transactional
     public OrderResponse orderWithOptimisticLock(String idempotencyKey, OrderRequest request) {
         log.info("[주문-낙관적락] idempotencyKey={}, productId={}", idempotencyKey, request.getProductId());
         optimisticLockStockService.decrease(request.getProductId(), request.getQuantity());
@@ -44,8 +49,13 @@ public class OrderService {
 
     /**
      * Redis 분산락 주문 — 메인 방식
+     *
+     * @Transactional 제거 이유:
+     * 외부 트랜잭션이 있으면 StockDecreaseService 의 commit이 외부 트랜잭션 종료 시점으로 미뤄져
+     * 락 해제(finally) 이후에 commit 되는 문제가 재발한다.
+     * → 재고 차감: StockDecreaseService 자체 트랜잭션에서 commit
+     * → 주문 저장: JpaRepository.save() 자체 @Transactional 로 commit
      */
-    @Transactional
     public OrderResponse orderWithRedissonLock(String idempotencyKey, OrderRequest request) {
         log.info("[주문-Redisson] idempotencyKey={}, productId={}", idempotencyKey, request.getProductId());
         redissonLockStockService.decrease(request.getProductId(), request.getQuantity());

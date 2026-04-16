@@ -1,4 +1,4 @@
-docker-compose up -dpackage com.duyan.stockflow.common.config;
+package com.duyan.stockflow.common.config;
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,21 +15,10 @@ import org.springframework.data.redis.serializer.StringRedisSerializer;
 public class RedisConfig {
 
     /**
-     * 범용 RedisTemplate — Idempotency 응답 저장용 (String → String)
-     */
-    @Bean
-    public RedisTemplate<String, String> stringRedisTemplate(RedisConnectionFactory connectionFactory) {
-        RedisTemplate<String, String> template = new RedisTemplate<>();
-        template.setConnectionFactory(connectionFactory);
-        template.setKeySerializer(new StringRedisSerializer());
-        template.setValueSerializer(new StringRedisSerializer());
-        template.setHashKeySerializer(new StringRedisSerializer());
-        template.setHashValueSerializer(new StringRedisSerializer());
-        return template;
-    }
-
-    /**
      * 재고 캐시용 RedisTemplate (String → Integer)
+     *
+     * stringRedisTemplate 은 Redisson 자동 설정이 제공하므로 별도 정의하지 않음.
+     * IdempotencyFilter 에서는 Spring Boot 가 자동 구성하는 StringRedisTemplate 을 주입받음.
      */
     @Bean
     public RedisTemplate<String, Integer> integerRedisTemplate(RedisConnectionFactory connectionFactory) {
